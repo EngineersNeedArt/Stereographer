@@ -34,7 +34,7 @@ One way to do this by hand is to use <a href="https://exiftool.org">exiftool</a>
 
 ### Stereographer
 
-Needless to say, this application automates the steps above.
+I wrote **Stereographer** to automate the steps above.
 
 You feed it an MPO file and it extracts the image pairs itself internally.
 
