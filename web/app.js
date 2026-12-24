@@ -8,12 +8,14 @@ const PICTURE_X = { left: 0.5, right: 3.5 };
 const $ = (id) => document.getElementById (id);
 const canvas = $("canvas");
 const context = canvas.getContext ("2d");
-const sliders = ["pan", "separation", "straighten", "brightness", "contrast", "saturation", "warmth"].map ($);
-const checkboxes = [$("match"), $("levels")];
+const sliders = ["pan", "separation", "straighten", "shadows", "highlights", "saturation", "warmth"].map ($);
 const targets = { left: $("target-left"), right: $("target-right") };
 const images = { left: null, right: null };		// ImageBitmaps
 const samples = new WeakMap ();					// Small copy of each ImageBitmap's pixels, for measuring color
 const mask = new Image ();
+const NEUTRAL_LEVELS = { low: 0, midtones: 0, high: 255 };
+const levels = { ...NEUTRAL_LEVELS };
+let enhanced = { sliders: {}, levels: {} };		// What the Auto enhance button chose
 let sourceName = "";
 
 // MARK: - Drawing
@@ -95,6 +97,8 @@ function drawTitle (text) {
 	draw (5 + offset, baseline, "rgb(0 0 0 / .55)");
 }
 
+const currentSamples = () => ({ left: samples.get (images.left), right: samples.get (images.right) });
+
 function render () {
 	const pan = $("pan").valueAsNumber;
 	const separation = $("separation").valueAsNumber / 4;
@@ -103,13 +107,13 @@ function render () {
 	context.fillStyle = "white";
 	context.fillRect (0, 0, canvas.width, canvas.height);
 	const pans = { left: clamp (pan - separation, -1, 1), right: clamp (pan + separation, -1, 1) };
-	const plan = planAdjustments ({ left: samples.get (images.left), right: samples.get (images.right) }, {
-		brightness: $("brightness").valueAsNumber,
-		contrast: $("contrast").valueAsNumber,
+	const plan = planAdjustments (currentSamples (), {
+		shadows: $("shadows").valueAsNumber,
+		highlights: $("highlights").valueAsNumber,
 		saturation: $("saturation").valueAsNumber,
 		warmth: $("warmth").valueAsNumber,
 		match: $("match").checked,
-		levels: $("levels").checked
+		levels
 	});
 	for (const side of ["left", "right"]) {
 		if (!images[side]) {
@@ -138,6 +142,87 @@ function scheduleRender () {
 	}
 }
 
+// MARK: - Levels
+
+const LEVELS_GAP = 8;			// Closest the black and white points may get
+const thumbs = { low: $("level-low"), midtones: $("level-midtones"), high: $("level-high") };
+
+function drawHistogram () {
+	const counts = countLevels (photosToMeasure (currentSamples (), $("match").checked));
+	// Average neighbors, since matching the photos can leave gaps between levels.
+	const smooth = Array.from (counts, (count, i) => ((counts[i - 1] ?? count) + count + (counts[i + 1] ?? count)) / 3);
+	// Pure black and white often tower over the rest, so they don't set the scale.
+	const peak = Math.max (...smooth.slice (2, -2), 1);
+	const points = smooth.map ((count, i) => `L${i} ${(100 - 96 * Math.min (count / peak, 1)).toFixed (1)}`);
+	$("histogram-shape").setAttribute ("d", `M0 100${points.join ("")}L255 100Z`);
+}
+
+// Where a thumb sits, from 0 to 255. The middle one marks the level that will become mid-gray.
+function thumbLevel (name) {
+	const { low, high, midtones } = levels;
+	return name === "midtones" ? low + (high - low) * 0.5 ** (2 ** midtones) : levels[name];
+}
+
+function moveThumb (name, level) {
+	const { low, high } = levels;
+	if (name === "low") {
+		levels.low = Math.round (clamp (level, 0, high - LEVELS_GAP));
+	} else if (name === "high") {
+		levels.high = Math.round (clamp (level, low + LEVELS_GAP, 255));
+	} else {
+		const position = clamp ((level - low) / (high - low), 0.001, 0.999);
+		levels.midtones = clamp (Math.log2 (Math.log (position) / Math.log (0.5)), -2, 2);
+	}
+	updateLevels ();
+}
+
+function updateLevels () {
+	for (const [name, thumb] of Object.entries (thumbs)) {
+		const level = thumbLevel (name);
+		thumb.style.left = `${100 * level / 255}%`;
+		thumb.setAttribute ("aria-valuenow", Math.round (level));
+	}
+	$("clipped-low").setAttribute ("width", levels.low);
+	$("clipped-high").setAttribute ("x", levels.high);
+	$("clipped-high").setAttribute ("width", 255 - levels.high);
+	scheduleRender ();
+}
+
+// The strip handles the pointer for all three thumbs, so that the nearest one is picked up
+// even when they are close together.
+$("level-thumbs").addEventListener ("pointerdown", (event) => {
+	if (event.button !== 0) {
+		return;
+	}
+	const strip = $("level-thumbs");
+	const bounds = strip.getBoundingClientRect ();
+	const levelAt = (event) => 255 * (event.clientX - bounds.left) / bounds.width;
+	const start = levelAt (event);
+	const distance = (name) => Math.abs (thumbLevel (name) - start);
+	const name = Object.keys (thumbs).reduce ((a, b) => distance (b) < distance (a) ? b : a);
+	if (distance (name) * bounds.width / 255 > 18) {
+		return;
+	}
+	event.preventDefault ();
+	thumbs[name].focus ({ focusVisible: false });
+	strip.setPointerCapture (event.pointerId);
+	const offset = thumbLevel (name) - start;
+	const move = (event) => moveThumb (name, levelAt (event) + offset);
+	strip.addEventListener ("pointermove", move);
+	strip.addEventListener ("lostpointercapture", () => strip.removeEventListener ("pointermove", move), { once: true });
+});
+
+for (const [name, thumb] of Object.entries (thumbs)) {
+	thumb.addEventListener ("keydown", (event) => {
+		const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10,
+			Home: -255, End: 255 }[event.key];
+		if (step) {
+			event.preventDefault ();
+			moveThumb (name, thumbLevel (name) + step * (event.shiftKey ? 10 : 1));
+		}
+	});
+}
+
 // MARK: - Loading
 
 function showMessage (text, isError = false) {
@@ -154,14 +239,32 @@ function updateState () {
 		targets[side].title = empty ? "" : `Replace ${side} image`;
 	}
 	$("export").disabled = !(images.left && images.right);
-	$("swap").disabled = !(images.left || images.right);
-	scheduleRender ();
+	$("swap").disabled = $("enhance").disabled = !(images.left || images.right);
+	drawHistogram ();
+	updateLevels ();
+}
+
+// Undoes Auto enhance, which was measured from the photos on the card at the time. Anything
+// moved by hand since then is left where it is.
+function forgetEnhancement () {
+	for (const [id, value] of Object.entries (enhanced.sliders)) {
+		if ($(id).value === value) {
+			$(id).value = 0;
+		}
+	}
+	for (const [name, value] of Object.entries (enhanced.levels)) {
+		if (levels[name] === value) {
+			levels[name] = NEUTRAL_LEVELS[name];
+		}
+	}
+	enhanced = { sliders: {}, levels: {} };
 }
 
 function setImage (side, bitmap) {
 	images[side]?.close ();
 	images[side] = bitmap;
 	samples.set (bitmap, samplePhoto (bitmap));
+	forgetEnhancement ();
 }
 
 // Returns one bitmap for an ordinary image, or two for a stereo file.
@@ -323,17 +426,32 @@ window.addEventListener ("drop", (event) => {
 	}
 });
 
-for (const input of [...sliders, ...checkboxes, $("title")]) {
+for (const input of [...sliders, $("match"), $("title")]) {
 	input.addEventListener ("input", scheduleRender);
 }
+$("match").addEventListener ("input", drawHistogram);
 $("swap").addEventListener ("click", () => {
 	[images.left, images.right] = [images.right, images.left];
 	updateState ();
 });
+$("enhance").addEventListener ("click", () => {
+	const result = enhance (currentSamples (), $("match").checked);
+	Object.assign (levels, result.levels);
+	enhanced = { sliders: {}, levels: result.levels };
+	for (const [id, value] of Object.entries (result.sliders)) {
+		$(id).value = value;
+		enhanced.sliders[id] = $(id).value;		// As rounded by the slider.
+	}
+	showMessage ("Enhanced. Move any control to fine-tune.");
+	updateLevels ();
+});
 $("reset").addEventListener ("click", () => {
 	sliders.forEach ((slider) => { slider.value = 0; });
-	checkboxes.forEach ((checkbox) => { checkbox.checked = false; });
-	scheduleRender ();
+	$("match").checked = false;
+	enhanced = { sliders: {}, levels: {} };
+	Object.assign (levels, NEUTRAL_LEVELS);
+	drawHistogram ();
+	updateLevels ();
 });
 $("export").addEventListener ("click", exportCard);
 

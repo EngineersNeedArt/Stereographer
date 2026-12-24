@@ -45,19 +45,31 @@ function matchPhotos (left, right) {
 	return result;
 }
 
-// Finds the darkest and lightest levels across all the photos, ignoring the extreme 0.5% at each end.
-function findLevels (photos) {
+// Pairs up each photo's samples with its left/right matching, for the functions below.
+function photosToMeasure (samples, match) {
+	const matched = matchSides (samples, match);
+	return ["left", "right"].filter ((side) => samples[side])
+		.map ((side) => ({ samples: samples[side], match: matched[side] }));
+}
+
+// Counts how often each level from 0 to 255 occurs, over all the photos and channels.
+function countLevels (photos) {
 	const histogram = new Uint32Array (256);
-	let total = 0;
 	for (const { samples, match } of photos) {
 		for (let i = 0; i < samples.length; i++) {
 			if (i % 4 !== 3) {
 				const { gain, offset } = match[i % 4];
 				histogram[Math.round (Math.min (Math.max (samples[i] * gain + offset, 0), 255))]++;
-				total++;
 			}
 		}
 	}
+	return histogram;
+}
+
+// Finds the darkest and lightest levels, ignoring the extreme 0.5% at each end.
+function findLevels (photos) {
+	const histogram = countLevels (photos);
+	const total = histogram.reduce ((sum, count) => sum + count, 0);
 	const ignore = total * 0.005;
 	let low = 0;
 	let high = 255;
@@ -66,24 +78,76 @@ function findLevels (photos) {
 	return high - low < 32 ? { low: 0, high: 255 } : { low, high };		// Leave nearly blank images alone.
 }
 
-// samples is { left, right }, either of which may be missing. Slider settings run from -1 to 1.
+// Chooses settings for the photos: levels, as { low, high, midtones }, and slider positions.
+// Both photos are measured together, so they always get the same settings. The numbers are
+// deliberately timid: a dark, moody photo should be nudged, not turned into daylight.
+function enhance (samples, match) {
+	const photos = photosToMeasure (samples, match);
+	const levels = findLevels (photos);
+
+	// Brightness of every sample once the levels are applied.
+	const tones = [];
+	for (const { samples, match } of photos) {
+		const level = (i, channel) => {
+			const value = samples[i + channel] * match[channel].gain + match[channel].offset;
+			return Math.min (Math.max ((value - levels.low) / (levels.high - levels.low), 0), 1);
+		};
+		for (let i = 0; i < samples.length; i += 4) {
+			tones.push (0.2126 * level (i, 0) + 0.7152 * level (i, 1) + 0.0722 * level (i, 2));
+		}
+	}
+	const share = (test) => tones.filter (test).length / tones.length;
+	const limit = (value, low, high) => Math.min (Math.max (value, low), high);
+
+	// Move the average halfway to a pleasing middle.
+	const average = limit (tones.reduce ((sum, tone) => sum + tone, 0) / tones.length, 0.02, 0.98);
+	const midtones = limit (-0.5 * Math.log2 (Math.log (0.5) / Math.log (average)), -0.35, 0.35);
+
+	// Then ease whichever ends are still crowded. Pure white has no detail to bring back, so it doesn't count.
+	const gamma = 2 ** -midtones;
+	const dark = share ((tone) => tone ** gamma < 0.25);
+	const bright = share ((tone) => tone ** gamma > 0.8 && tone < 0.99);
+	const shadows = limit (1.5 * (dark - 0.1), 0, 0.5);
+	const highlights = -limit (1.5 * (bright - 0.1), 0, 0.5);
+
+	// Bending the ends dulls colors a little.
+	const saturation = 0.2 * (shadows - highlights);
+	return { levels: { ...levels, midtones }, sliders: { shadows, highlights, saturation } };
+}
+
+// Bends the lower part of the range by shadows and the upper part by highlights. Black and white
+// stay put. The limits keep the curve rising everywhere, so tones never swap order; there is more
+// room for the rescuing directions (lighter shadows, darker highlights) than for the opposite ones.
+function toneCurve (value, shadows, highlights) {
+	const shadowAmount = shadows * (shadows > 0 ? 1.4 : 0.8);
+	const highlightAmount = highlights * (highlights < 0 ? 1.4 : 0.8);
+	const rest = 1 - value;
+	return value + shadowAmount * value * rest ** 3 + highlightAmount * value ** 3 * rest;
+}
+
+function matchSides (samples, match) {
+	if (match && samples.left && samples.right) {
+		return matchPhotos (samples.left, samples.right);
+	}
+	const unchanged = [0, 1, 2].map (() => ({ gain: 1, offset: 0 }));
+	return { left: unchanged, right: unchanged };
+}
+
+// samples is { left, right }, either of which may be missing. Slider settings run from -1 to 1;
+// levels is { low, high, midtones }, with midtones running from -2 to 2.
 // Returns { left, right, saturation }, with three lookup tables per side, or null if there is nothing to do.
 function planAdjustments (samples, settings) {
-	const { brightness, contrast, saturation, warmth, match, levels } = settings;
-	if (!brightness && !contrast && !saturation && !warmth && !match && !levels) {
+	const { shadows, highlights, saturation, warmth, match } = settings;
+	const { low, high, midtones } = settings.levels;
+	if (!shadows && !midtones && !highlights && !saturation && !warmth && !match && low === 0 && high === 255) {
 		return null;
 	}
 
-	const unchanged = [0, 1, 2].map (() => ({ gain: 1, offset: 0 }));
-	const matched = (match && samples.left && samples.right) ? matchPhotos (samples.left, samples.right)
-		: { left: unchanged, right: unchanged };
+	const matched = matchSides (samples, match);
 	const sides = ["left", "right"].filter ((side) => samples[side]);
-	const { low, high } = levels ? findLevels (sides.map ((side) => ({ samples: samples[side], match: matched[side] })))
-		: { low: 0, high: 255 };
 
 	const warmthGain = [1 + 0.15 * warmth, 1, 1 - 0.15 * warmth];
-	const gamma = 2 ** -brightness;				// Lifts or lowers midtones; black and white stay put.
-	const contrastGain = 2 ** (0.8 * contrast);
+	const gamma = 2 ** -midtones;				// Lifts or lowers midtones; black and white stay put.
 
 	const plan = { saturation: 1 + saturation };
 	for (const side of sides) {
@@ -91,8 +155,8 @@ function planAdjustments (samples, settings) {
 			const table = new Uint8ClampedArray (256);
 			for (let i = 0; i < 256; i++) {
 				let value = (i * gain + offset - low) / (high - low) * warmthGain[channel];
-				value = Math.max (value, 0) ** gamma;
-				table[i] = ((value - 0.5) * contrastGain + 0.5) * 255;
+				value = Math.min (Math.max (value, 0), 1) ** gamma;
+				table[i] = toneCurve (value, shadows, highlights) * 255;
 			}
 			return table;
 		});

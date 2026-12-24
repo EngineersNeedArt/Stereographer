@@ -29,16 +29,36 @@
 		<label class="title">Title <input type="text" id="title" placeholder="Description" autocomplete="off"></label>
 	</div>
 
-	<div class="controls color">
-		<label>Brightness <input type="range" id="brightness" min="-1" max="1" step="0.005" value="0"></label>
-		<label>Contrast <input type="range" id="contrast" min="-1" max="1" step="0.005" value="0"></label>
-		<label>Saturation <input type="range" id="saturation" min="-1" max="1" step="0.005" value="0"></label>
-		<label>Warmth <input type="range" id="warmth" min="-1" max="1" step="0.005" value="0"></label>
-	</div>
+	<div id="color-panel" role="group" aria-label="Color and tone">
+		<div id="tone">
+			<div id="levels" role="group" aria-labelledby="levels-label">
+				<div id="levels-label">Levels</div>
+				<svg id="histogram" viewBox="0 0 255 100" preserveAspectRatio="none" role="img" aria-label="Histogram of both photos">
+					<path id="histogram-shape"/>
+					<rect class="clipped" id="clipped-low" x="0" y="0" width="0" height="100"/>
+					<rect class="clipped" id="clipped-high" x="255" y="0" width="0" height="100"/>
+				</svg>
+				<div id="level-thumbs">
+					<div id="level-low" role="slider" tabindex="0" aria-label="Black point" aria-valuemin="0" aria-valuemax="255"><svg viewBox="0 0 16 14" aria-hidden="true"><path d="M8 1 15 13H1Z"/></svg></div>
+					<div id="level-midtones" role="slider" tabindex="0" aria-label="Midtones" aria-valuemin="0" aria-valuemax="255"><svg viewBox="0 0 16 14" aria-hidden="true"><path d="M8 1 15 13H1Z"/></svg></div>
+					<div id="level-high" role="slider" tabindex="0" aria-label="White point" aria-valuemin="0" aria-valuemax="255"><svg viewBox="0 0 16 14" aria-hidden="true"><path d="M8 1 15 13H1Z"/></svg></div>
+				</div>
+			</div>
+			<div class="controls color">
+				<label>Shadows <input type="range" id="shadows" min="-1" max="1" step="0.005" value="0"></label>
+				<label>Highlights <input type="range" id="highlights" min="-1" max="1" step="0.005" value="0"></label>
+				<label>Saturation <input type="range" id="saturation" min="-1" max="1" step="0.005" value="0"></label>
+				<label>Warmth <input type="range" id="warmth" min="-1" max="1" step="0.005" value="0"></label>
+			</div>
+		</div>
 
-	<div id="corrections">
-		<label><input type="checkbox" id="match"> Match left and right color</label>
-		<label><input type="checkbox" id="levels"> Auto levels</label>
+		<div id="corrections">
+			<button type="button" id="enhance" disabled>
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14 9.5 6.5M12 1v4M10 3h4M4.5 2v3M3 3.5h3M13 9v3M11.5 10.5h3"/></svg>
+				Auto enhance
+			</button>
+			<label><input type="checkbox" id="match"> Match left and right color</label>
+		</div>
 	</div>
 
 	<div id="actions">
