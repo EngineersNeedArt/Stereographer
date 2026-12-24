@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stereographer</title>
+<meta name="description" content="Turn an MPO file or a left/right pair of photos into a printable stereoscope card.">
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+	<header>
+		<h1>Stereographer</h1>
+		<p>Drop in an MPO file, or a left and right photo (or click to choose them), to make a 7 × 3½ inch stereoscope card. Your photos stay on your computer.</p>
+	</header>
+
+	<div id="card">
+		<canvas id="canvas" width="3150" height="1575" role="img" aria-label="Stereo card preview"></canvas>
+		<button type="button" class="target" id="target-left" data-side="left"><span></span></button>
+		<button type="button" class="target" id="target-right" data-side="right"><span></span></button>
+	</div>
+	<p id="message" role="status"></p>
+
+	<div class="controls">
+		<label>Pan <input type="range" id="pan" min="-1" max="1" step="0.005" value="0"></label>
+		<label>Separation <input type="range" id="separation" min="-1" max="1" step="0.005" value="0"></label>
+		<label>Straighten <input type="range" id="straighten" min="-1" max="1" step="0.005" value="0"></label>
+		<label class="title">Title <input type="text" id="title" placeholder="Description" autocomplete="off"></label>
+	</div>
+
+	<div class="controls color">
+		<label>Brightness <input type="range" id="brightness" min="-1" max="1" step="0.005" value="0"></label>
+		<label>Contrast <input type="range" id="contrast" min="-1" max="1" step="0.005" value="0"></label>
+		<label>Saturation <input type="range" id="saturation" min="-1" max="1" step="0.005" value="0"></label>
+		<label>Warmth <input type="range" id="warmth" min="-1" max="1" step="0.005" value="0"></label>
+	</div>
+
+	<div id="corrections">
+		<label><input type="checkbox" id="match"> Match left and right color</label>
+		<label><input type="checkbox" id="levels"> Auto levels</label>
+	</div>
+
+	<div id="actions">
+		<button type="button" id="open">Open…</button>
+		<button type="button" id="swap">Swap left and right</button>
+		<button type="button" id="reset">Reset adjustments</button>
+		<button type="button" id="export" class="primary" disabled>Export image</button>
+	</div>
+
+	<details id="calibration">
+		<summary>Actual size: <span id="size-status"></span></summary>
+		<p>Hold a credit card against the screen and move the slider until the outline matches it. The preview will then be 7 inches wide, so you can view it through a stereoscope. This is remembered for next time.</p>
+		<input type="range" id="ppi" min="50" max="250" step="0.5" aria-label="Screen pixels per inch">
+		<div id="credit-card">Credit card</div>
+	</details>
+
+	<input type="file" id="file" accept=".mpo,.MPO,image/*" multiple hidden>
+</main>
+<script src="card-mask.js"></script>
+<script src="mpo.js"></script>
+<script src="adjust.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

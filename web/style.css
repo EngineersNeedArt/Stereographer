@@ -1,0 +1,160 @@
+@font-face {
+	font-family: "Special Elite";
+	src: url("SpecialElite.ttf");
+}
+
+:root {
+	color-scheme: light dark;
+	--page: light-dark(#ecebe9, #232221);
+	--text: light-dark(#242322, #eceae7);
+	--quiet: light-dark(#625f5b, #aaa6a0);
+	--line: light-dark(#b9b5af, #55514c);
+	--field: light-dark(#fff, #312f2d);
+	--accent: light-dark(#1f64b5, #7db4f2);
+	--on-accent: light-dark(#fff, #14202d);
+}
+
+* { box-sizing: border-box; }
+
+body {
+	margin: 0;
+	background: var(--page);
+	color: var(--text);
+	font: 15px/1.45 system-ui, sans-serif;
+}
+
+main {
+	max-width: 1800px;
+	margin: 0 auto;
+	padding: 24px 16px 48px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 16px;
+}
+
+header, .controls, #corrections, #actions, #calibration { width: 100%; max-width: 860px; }
+h1 { margin: 0; font: 30px/1.2 "Special Elite", serif; }
+header p { margin: 4px 0 0; color: var(--quiet); }
+
+/* The card is always white: it is a preview of the print. Width is set in app.js. */
+#card {
+	position: relative;
+	width: 100%;
+	aspect-ratio: 2;
+	background: #fff;
+	border-radius: 10px;		/* Preview only: the exported image keeps square corners. */
+	overflow: hidden;
+	box-shadow: 0 2px 12px rgb(0 0 0 / .25);
+}
+#canvas { display: block; width: 100%; height: 100%; }
+
+/* Each target covers half the card; its span outlines the 3-inch picture area. */
+.target {
+	position: absolute;
+	top: 0;
+	width: 50%;
+	height: 100%;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	color: #5b5854;
+	cursor: pointer;
+}
+#target-left { left: 0; }
+#target-right { right: 0; }
+.target span {
+	position: absolute;
+	top: 3.5714%;
+	width: 85.714%;
+	height: 85.714%;
+	display: grid;
+	place-items: center;
+	padding: 8px;
+	border: 2px solid transparent;
+	border-radius: 6px;
+	font-size: clamp(12px, 2.2vw, 17px);
+	font-weight: 600;
+}
+#target-left span { right: 0; }
+#target-right span { left: 0; }
+.target.empty span { border: 2px dashed #9a958e; background: rgb(128 128 128 / .08); }
+.target.empty:hover span { color: #1f64b5; border-color: #1f64b5; }
+.target.over span { border: 2px solid #1f64b5; background: rgb(31 100 181 / .18); color: #1f64b5; }
+.target:focus-visible { outline: none; }
+.target:focus-visible span { border: 3px solid #1f64b5; }
+
+#message { margin: 0; min-height: 1.45em; color: var(--quiet); text-align: center; }
+#message.error { color: light-dark(#a3261b, #ff9d92); }
+
+.controls {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr) 1.7fr;
+	gap: 20px;
+}
+.controls.color { grid-template-columns: repeat(4, 1fr); }
+.controls label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; min-width: 0; }
+input[type=range] {
+	width: 100%;
+	height: 24px;
+	margin: 0;
+	accent-color: var(--accent);
+}
+/* Center tick */
+.controls label:not(.title)::after {
+	content: "";
+	width: 2px;
+	height: 8px;
+	margin: -6px auto 0;
+	background: var(--quiet);
+}
+input[type=text] {
+	width: 100%;
+	padding: 6px 9px;
+	font: inherit;
+	font-weight: 400;
+	font-size: 16px;
+	color: inherit;
+	background: var(--field);
+	border: 1px solid var(--line);
+	border-radius: 6px;
+}
+
+#corrections { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+#corrections label { display: flex; align-items: center; gap: 8px; }
+#corrections input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+
+#actions { display: flex; flex-wrap: wrap; gap: 10px; }
+#actions button {
+	padding: 8px 14px;
+	font: inherit;
+	color: inherit;
+	background: var(--field);
+	border: 1px solid var(--line);
+	border-radius: 6px;
+	cursor: pointer;
+}
+#actions .primary { margin-left: auto; background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+#actions button:disabled { opacity: .45; cursor: default; }
+:is(#actions button, input, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+#calibration { border-top: 1px solid var(--line); padding-top: 14px; overflow-x: auto; }
+#calibration p { max-width: 65ch; color: var(--quiet); }
+summary { cursor: pointer; }
+#credit-card {
+	max-width: none;
+	margin-top: 12px;
+	display: grid;
+	place-items: center;
+	border: 2px solid var(--accent);
+	color: var(--quiet);
+}
+
+@media (max-width: 700px) {
+	/* Keep the card in view while working down the sliders. */
+	#card { position: sticky; top: 0; z-index: 1; }
+	.controls, .controls.color { grid-template-columns: 1fr 1fr; gap: 14px; }
+	.controls .title { grid-column: 1 / -1; }
+	#actions .primary { margin-left: 0; }
+}
