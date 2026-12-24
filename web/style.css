@@ -63,6 +63,8 @@ header p { margin: 4px 0 0; color: var(--quiet); }
 	color: #5b5854;
 	cursor: pointer;
 }
+.target:not(.empty) { cursor: grab; touch-action: none; }
+.target.dragging { cursor: grabbing; }
 #target-left { left: 0; }
 #target-right { right: 0; }
 .target span {
@@ -102,8 +104,8 @@ input[type=range] {
 	margin: 0;
 	accent-color: var(--accent);
 }
-/* Center tick */
-.controls label:not(.title)::after {
+/* Center tick, for sliders that go both ways */
+.controls label:not(.title, .from-left)::after {
 	content: "";
 	width: 2px;
 	height: 8px;
@@ -163,13 +165,13 @@ input[type=text] {
 #level-high path { fill: #fff; }
 
 #corrections { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 24px; }
-#enhance { display: flex; align-items: center; gap: 7px; }
-#enhance svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+#enhance, #align-auto { display: flex; align-items: center; gap: 7px; }
+:is(#enhance, #align-auto) svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
 #corrections label { display: flex; align-items: center; gap: 8px; }
 #corrections input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
 
-#actions { display: flex; flex-wrap: wrap; gap: 10px; }
-#actions button, #corrections button {
+#actions, .buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+#actions button, #corrections button, .buttons button {
 	padding: 8px 14px;
 	font: inherit;
 	color: inherit;
@@ -178,19 +180,43 @@ input[type=text] {
 	border-radius: 6px;
 	cursor: pointer;
 }
-#actions .primary { margin-left: auto; background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
-:is(#actions, #corrections) button:disabled { opacity: .45; cursor: default; }
+:is(#actions, .buttons) .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+#actions .primary, #align-cancel { margin-left: auto; }
+:is(#actions, #corrections, .buttons) button:disabled { opacity: .45; cursor: default; }
 :is(button:not(.target), #level-thumbs div, input, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+#align-dialog {
+	width: min(940px, 100vw - 24px);
+	max-width: none;
+	max-height: calc(100dvh - 24px);
+	padding: 20px;
+	background: var(--page);
+	color: var(--text);
+	border: 1px solid var(--line);
+	border-radius: 10px;
+}
+#align-dialog::backdrop { background: rgb(0 0 0 / .55); }
+#align-dialog h2 { margin: 0; font: 22px/1.2 "Special Elite", serif; }
+#align-dialog p { margin: 6px 0 14px; color: var(--quiet); }
+#align-dialog #align-message { margin: 0 0 10px; min-height: 1.45em; }
+#align-stage { display: block; margin: 0 auto; background: var(--panel); cursor: move; touch-action: none; }
+#align-stage:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#align-dialog label { display: flex; align-items: center; gap: 12px; margin: 14px 0; font-weight: 600; }
+#align-degrees { min-width: 4em; text-align: right; font-variant-numeric: tabular-nums; }
 
 #calibration { border-top: 1px solid var(--line); padding-top: 14px; overflow-x: auto; }
 #calibration p { max-width: 65ch; color: var(--quiet); }
 summary { cursor: pointer; }
+#ppi-row { display: flex; align-items: center; gap: 14px; }
+#ppi-row input { flex: 1; min-width: 0; }
+#ppi-value { min-width: 9.5em; font-variant-numeric: tabular-nums; }
 #credit-card {
 	max-width: none;
 	margin-top: 12px;
 	display: grid;
 	place-items: center;
 	border: 2px solid var(--accent);
+	border-radius: 3.71% / 5.88%;		/* 1/8 inch at this size, as on a real card */
 	color: var(--quiet);
 }
 
@@ -201,4 +227,5 @@ summary { cursor: pointer; }
 	#tone { grid-template-columns: 1fr; gap: 14px; }
 	.controls .title { grid-column: 1 / -1; }
 	#actions .primary { margin-left: 0; }
+	#align-auto { flex-basis: 100%; justify-content: center; }
 }

@@ -2,15 +2,18 @@ const DPI = 450;
 const CARD_WIDTH = 7;			// Inches
 const CARD_HEIGHT = 3.5;
 const PICTURE_EDGE = 3;
+const MIN_PHOTO_DPI = 300;		// Zooming stops when the photo's own pixels get this coarse in print.
 const PICTURE_TOP = 0.125;
 const PICTURE_X = { left: 0.5, right: 3.5 };
 
 const $ = (id) => document.getElementById (id);
 const canvas = $("canvas");
 const context = canvas.getContext ("2d");
-const sliders = ["pan", "separation", "straighten", "shadows", "highlights", "saturation", "warmth"].map ($);
+const sliders = ["zoom", "separation", "straighten", "shadows", "highlights", "saturation", "warmth"].map ($);
 const targets = { left: $("target-left"), right: $("target-right") };
 const images = { left: null, right: null };		// ImageBitmaps
+let framing = { x: 0, y: 0 };					// Set by dragging on the card; see geometry.js
+let alignment = NO_ALIGNMENT;					// Set in the Align dialog
 const samples = new WeakMap ();					// Small copy of each ImageBitmap's pixels, for measuring color
 const mask = new Image ();
 const NEUTRAL_LEVELS = { low: 0, midtones: 0, high: 255 };
@@ -22,39 +25,45 @@ let sourceName = "";
 
 const clamp = (value, low, high) => Math.min (Math.max (value, low), high);
 
-// Draws the photo to fill a picture-sized square whose top left corner is at x, y (pixels).
-function drawPicture (context, image, x, y, pan) {
-	const edge = PICTURE_EDGE * DPI;
-	const sourceEdge = Math.min (image.width, image.height);
-	const angle = $("straighten").valueAsNumber * 0.15;		// Radians
+const MIN_PIXELS = PICTURE_EDGE * MIN_PHOTO_DPI;
 
-	// Enlarge just enough that the rotated picture still fills the square.
-	const scale = (edge / sourceEdge) * (Math.cos (angle) + Math.abs (Math.sin (angle)));
-	const slack = Math.max (image.width - image.height, 0) / 2;
+function currentPlacement () {
+	return placePhotos (images, alignment, {
+		zoom: $("zoom").valueAsNumber,
+		separation: $("separation").valueAsNumber,
+		angle: $("straighten").valueAsNumber * 0.15,		// Radians
+		framing
+	}, MIN_PIXELS, PICTURE_EDGE * DPI);
+}
+
+// Draws the photo to fill a picture-sized square whose top left corner is at x, y (pixels).
+function drawPicture (context, image, x, y, place) {
+	const edge = PICTURE_EDGE * DPI;
 
 	context.save ();
 	context.beginPath ();
 	context.rect (x, y, edge, edge);
 	context.clip ();
 	context.translate (x + edge / 2, y + edge / 2);
-	context.scale (scale, scale);
-	context.rotate (-angle);		// Counterclockwise to the right, as in the Mac app.
-	context.drawImage (image, pan * slack - image.width / 2, -image.height / 2);
+	context.scale (place.scale, place.scale);
+	context.rotate (-place.angle);		// Counterclockwise to the right, as in the Mac app.
+	context.translate (place.x, place.y);
+	context.rotate (place.turn);
+	context.drawImage (image, -image.width / 2, -image.height / 2);
 	context.restore ();
 }
 
 // Scaled and cropped photos, kept so that changing a color doesn't mean scaling them again.
 const cropped = { left: null, right: null };
 
-function drawAdjustedPicture (side, pan, tables, saturation) {
+function drawAdjustedPicture (side, place, tables, saturation) {
 	const x = PICTURE_X[side] * DPI;
 	const y = PICTURE_TOP * DPI;
 	const top = Math.floor (y);		// Pixels can only be placed on whole rows.
 	const image = images[side];
-	const angle = $("straighten").valueAsNumber;
 
 	let crop = cropped[side];
-	if (crop?.image !== image || crop.pan !== pan || crop.angle !== angle) {
+	if (crop?.image !== image || Object.keys (place).some ((key) => crop.place[key] !== place[key])) {
 		const canvas = crop?.canvas ?? document.createElement ("canvas");
 		if (!crop) {
 			canvas.width = PICTURE_EDGE * DPI;
@@ -64,9 +73,9 @@ function drawAdjustedPicture (side, pan, tables, saturation) {
 		context.imageSmoothingQuality = "high";
 		context.fillStyle = "white";
 		context.fillRect (0, 0, canvas.width, canvas.height);
-		drawPicture (context, image, 0, y - top, pan);
+		drawPicture (context, image, 0, y - top, place);
 		crop = cropped[side] = {
-			canvas, image, pan, angle,
+			canvas, image, place,
 			pixels: context.getImageData (0, 0, canvas.width, canvas.height),
 			adjusted: crop?.adjusted ?? context.createImageData (canvas.width, canvas.height)
 		};
@@ -100,13 +109,10 @@ function drawTitle (text) {
 const currentSamples = () => ({ left: samples.get (images.left), right: samples.get (images.right) });
 
 function render () {
-	const pan = $("pan").valueAsNumber;
-	const separation = $("separation").valueAsNumber / 4;
-
 	context.imageSmoothingQuality = "high";
 	context.fillStyle = "white";
 	context.fillRect (0, 0, canvas.width, canvas.height);
-	const pans = { left: clamp (pan - separation, -1, 1), right: clamp (pan + separation, -1, 1) };
+	const placement = currentPlacement ();
 	const plan = planAdjustments (currentSamples (), {
 		shadows: $("shadows").valueAsNumber,
 		highlights: $("highlights").valueAsNumber,
@@ -120,9 +126,9 @@ function render () {
 			continue;
 		}
 		if (plan) {
-			drawAdjustedPicture (side, pans[side], plan[side], plan.saturation);
+			drawAdjustedPicture (side, placement[side], plan[side], plan.saturation);
 		} else {
-			drawPicture (context, images[side], PICTURE_X[side] * DPI, PICTURE_TOP * DPI, pans[side]);
+			drawPicture (context, images[side], PICTURE_X[side] * DPI, PICTURE_TOP * DPI, placement[side]);
 		}
 	}
 	if (mask.complete && mask.naturalWidth) {
@@ -235,11 +241,19 @@ function updateState () {
 		const empty = !images[side];
 		targets[side].classList.toggle ("empty", empty);
 		targets[side].firstElementChild.textContent = empty ? `Drop ${side} image or MPO` : "";
-		targets[side].setAttribute ("aria-label", `${empty ? "Choose" : "Replace"} ${side} image`);
-		targets[side].title = empty ? "" : `Replace ${side} image`;
+		targets[side].setAttribute ("aria-label", empty ? `Choose ${side} image`
+			: `Replace ${side} image, or use the arrow keys to reposition both`);
+		targets[side].title = empty ? "" : `Drag to reposition. Click to replace the ${side} image.`;
 	}
 	$("export").disabled = !(images.left && images.right);
 	$("swap").disabled = $("enhance").disabled = !(images.left || images.right);
+	$("align").disabled = !(images.left && images.right);
+	const limit = zoomLimit (images, alignment, MIN_PIXELS);
+	$("zoom").max = Math.max (limit, 1.01);		// A slider with no range would draw its thumb in the middle.
+	$("zoom").disabled = limit < 1.01;
+	if ($("zoom").disabled) {
+		$("zoom").value = 1;
+	}
 	drawHistogram ();
 	updateLevels ();
 }
@@ -265,6 +279,8 @@ function setImage (side, bitmap) {
 	images[side] = bitmap;
 	samples.set (bitmap, samplePhoto (bitmap));
 	forgetEnhancement ();
+	framing = { x: 0, y: 0 };
+	alignment = NO_ALIGNMENT;
 }
 
 // Returns one bitmap for an ordinary image, or two for a stereo file.
@@ -309,6 +325,118 @@ async function loadFiles (fileList, side) {
 	}
 	updateState ();
 }
+
+// MARK: - Align dialog
+
+const MAX_OFFSET = 0.35;		// Of a photo's shorter edge
+let draft = NO_ALIGNMENT;		// The alignment being edited, until Done
+let stageUnit = 1;				// Screen pixels per shorter edge
+
+function openAlign () {
+	draft = alignment;
+	$("align-message").textContent = "";
+	$("align-dialog").showModal ();
+	updateAlign ();
+}
+
+function updateAlign () {
+	const degrees = draft.turn * 180 / Math.PI;
+	$("align-turn").value = degrees;
+	$("align-degrees").textContent = `${(Math.round (degrees * 100) / 100 || 0).toFixed (2)}°`;
+	requestAnimationFrame (drawAlign);
+}
+
+// Shows the whole left photo, with the right one half transparent on top.
+function drawAlign () {
+	if (!$("align-dialog").open) {
+		return;
+	}
+	const stage = $("align-stage");
+	const { left, right } = images;
+	const fit = Math.min ($("align-dialog").clientWidth - 40, 900) / left.width;
+	const scale = Math.min (fit, Math.max (innerHeight - 330, 200) / left.height);
+	const width = left.width * scale;
+	const height = left.height * scale;
+	stage.style.width = `${width}px`;
+	stage.style.height = `${height}px`;
+	stage.width = Math.round (width * devicePixelRatio);
+	stage.height = Math.round (height * devicePixelRatio);
+	stageUnit = shortEdge (left) * scale;
+
+	const context = stage.getContext ("2d");
+	context.imageSmoothingQuality = "high";
+	context.scale (devicePixelRatio, devicePixelRatio);
+	context.drawImage (left, 0, 0, width, height);
+	context.globalAlpha = 0.5;
+	context.translate (width / 2 + draft.x * stageUnit, height / 2 + draft.y * stageUnit);
+	context.rotate (draft.turn);
+	const rightScale = stageUnit / shortEdge (right);
+	context.drawImage (right, -right.width * rightScale / 2, -right.height * rightScale / 2,
+		right.width * rightScale, right.height * rightScale);
+}
+
+// x and y are in screen pixels.
+function moveDraft (start, x, y) {
+	draft = { ...draft, x: clamp (start.x + x / stageUnit, -MAX_OFFSET, MAX_OFFSET),
+		y: clamp (start.y + y / stageUnit, -MAX_OFFSET, MAX_OFFSET) };
+	updateAlign ();
+}
+
+$("align").addEventListener ("click", openAlign);
+$("align-turn").addEventListener ("input", () => {
+	// Turn about the middle of the picture on screen, not of the right photo, which may have moved.
+	const turn = $("align-turn").valueAsNumber * Math.PI / 180;
+	draft = { ...rotatePoint (draft, turn - draft.turn), turn };
+	updateAlign ();
+});
+$("align-stage").addEventListener ("pointerdown", (event) => {
+	if (event.button !== 0) {
+		return;
+	}
+	const stage = $("align-stage");
+	const start = draft;
+	const move = ({ clientX, clientY }) => moveDraft (start, clientX - event.clientX, clientY - event.clientY);
+	stage.setPointerCapture (event.pointerId);
+	stage.addEventListener ("pointermove", move);
+	stage.addEventListener ("lostpointercapture", () => stage.removeEventListener ("pointermove", move), { once: true });
+});
+$("align-stage").addEventListener ("keydown", (event) => {
+	const arrow = ARROWS[event.key];
+	if (arrow) {
+		event.preventDefault ();
+		const step = event.shiftKey ? 10 : 1;
+		moveDraft (draft, arrow.x * step, arrow.y * step);
+	}
+});
+$("align-auto").addEventListener ("click", () => {
+	$("align-auto").disabled = true;
+	$("align-message").textContent = "Matching the photos…";
+	// Matching keeps the browser busy for a moment, so let it show the message first.
+	requestAnimationFrame (() => setTimeout (() => {
+		const result = autoAlign (images.left, images.right, draft);
+		if (result) {
+			const { x, y, turn } = result.alignment;
+			const maxTurn = $("align-turn").max * Math.PI / 180;
+			draft = { x: clamp (x, -MAX_OFFSET, MAX_OFFSET), y: clamp (y, -MAX_OFFSET, MAX_OFFSET), turn: clamp (turn, -maxTurn, maxTurn) };
+			$("align-message").textContent = `Matched ${result.count} details. Adjust by hand if it doesn't look right.`;
+			updateAlign ();
+		} else {
+			$("align-message").textContent = "Couldn't match these photos. Line them up roughly by hand, then try again.";
+		}
+		$("align-auto").disabled = false;
+	}));
+});
+$("align-reset").addEventListener ("click", () => {
+	draft = NO_ALIGNMENT;
+	updateAlign ();
+});
+$("align-cancel").addEventListener ("click", () => $("align-dialog").close ());
+$("align-done").addEventListener ("click", () => {
+	alignment = draft;
+	$("align-dialog").close ();
+	updateState ();
+});
+window.addEventListener ("resize", drawAlign);
 
 // MARK: - Export
 
@@ -368,6 +496,8 @@ function updateSize () {
 	const width = Math.min (wanted, available);
 	$("card").style.width = `${width}px`;
 	$("ppi").value = ppi;
+	// Count real screen pixels: a Retina display has two for each of the page's pixels.
+	$("ppi-value").textContent = `${Math.round (ppi * devicePixelRatio)} pixels per inch`;
 	$("credit-card").style.width = `${3.370 * ppi}px`;
 	$("credit-card").style.height = `${2.125 * ppi}px`;
 	$("size-status").textContent = !physicalPPI ? "not calibrated for this screen"
@@ -396,7 +526,56 @@ function chooseFiles (side) {
 $("file").addEventListener ("change", () => loadFiles ($("file").files, chosenSide));
 $("open").addEventListener ("click", () => chooseFiles (null));
 for (const target of Object.values (targets)) {
-	target.addEventListener ("click", () => chooseFiles (target.dataset.side));
+	target.addEventListener ("click", () => {
+		if (!wasDragged) {
+			chooseFiles (target.dataset.side);
+		}
+	});
+	target.addEventListener ("pointerdown", (event) => startFraming (event, target));
+	target.addEventListener ("keydown", (event) => {
+		const arrow = ARROWS[event.key];
+		if (arrow && images[target.dataset.side]) {
+			event.preventDefault ();
+			moveFraming (currentPlacement (), arrow.x * (event.shiftKey ? 50 : 5), arrow.y * (event.shiftKey ? 50 : 5));
+		}
+	});
+}
+
+const ARROWS = { ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 }, ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 } };
+
+// Moves both photos by a distance in card pixels, starting from an earlier placement.
+function moveFraming (start, x, y) {
+	const unit = start.size / (PICTURE_EDGE * DPI);
+	const move = rotatePoint ({ x: x * unit, y: y * unit }, $("straighten").valueAsNumber * 0.15);
+	framing = { x: start.framing.x - move.x, y: start.framing.y - move.y };
+	framing = currentPlacement ().framing;		// Stop at the edge, rather than remembering how far past it we went.
+	scheduleRender ();
+}
+
+let wasDragged = false;		// Tells the click that ends a drag from a real one
+function startFraming (event, target) {
+	wasDragged = false;
+	if (event.button !== 0 || !images[target.dataset.side]) {
+		return;
+	}
+	const start = currentPlacement ();
+	const cardPixels = canvas.width / canvas.clientWidth;
+	const move = ({ clientX, clientY }) => {
+		const x = clientX - event.clientX;
+		const y = clientY - event.clientY;
+		if (!wasDragged && Math.hypot (x, y) < 4) {
+			return;
+		}
+		wasDragged = true;
+		target.classList.add ("dragging");
+		moveFraming (start, x * cardPixels, y * cardPixels);
+	};
+	target.setPointerCapture (event.pointerId);
+	target.addEventListener ("pointermove", move);
+	target.addEventListener ("lostpointercapture", () => {
+		target.removeEventListener ("pointermove", move);
+		target.classList.remove ("dragging");
+	}, { once: true });
 }
 
 // Listen on the whole window so a near miss doesn't make the browser navigate to the photo.
@@ -422,6 +601,9 @@ window.addEventListener ("drop", (event) => {
 	highlight (null);
 	if (event.dataTransfer.types.includes ("Files")) {
 		event.preventDefault ();
+		if ($("align-dialog").open) {
+			return;
+		}
 		loadFiles (event.dataTransfer.files, targetAt (event)?.dataset.side ?? null);
 	}
 });
@@ -432,6 +614,7 @@ for (const input of [...sliders, $("match"), $("title")]) {
 $("match").addEventListener ("input", drawHistogram);
 $("swap").addEventListener ("click", () => {
 	[images.left, images.right] = [images.right, images.left];
+	alignment = invertAlignment (alignment);
 	updateState ();
 });
 $("enhance").addEventListener ("click", () => {
@@ -448,6 +631,7 @@ $("enhance").addEventListener ("click", () => {
 $("reset").addEventListener ("click", () => {
 	sliders.forEach ((slider) => { slider.value = 0; });
 	$("match").checked = false;
+	framing = { x: 0, y: 0 };		// The alignment stays: it corrects the photos, and has its own Reset.
 	enhanced = { sliders: {}, levels: {} };
 	Object.assign (levels, NEUTRAL_LEVELS);
 	drawHistogram ();

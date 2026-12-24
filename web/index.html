@@ -12,7 +12,7 @@
 <main>
 	<header>
 		<h1>Stereographer</h1>
-		<p>Drop in an MPO file, or a left and right photo (or click to choose them), to make a 7 × 3½ inch stereoscope card. Your photos stay on your computer.</p>
+		<p>Drop in an MPO file, or a left and right photo (or click to choose them), to make a 7 × 3½ inch stereoscope card. Drag the pictures to reposition them. Your photos stay on your computer.</p>
 	</header>
 
 	<div id="card">
@@ -23,7 +23,7 @@
 	<p id="message" role="status"></p>
 
 	<div class="controls">
-		<label>Pan <input type="range" id="pan" min="-1" max="1" step="0.005" value="0"></label>
+		<label class="from-left">Zoom <input type="range" id="zoom" min="1" max="1.01" step="0.005" value="1" disabled></label>
 		<label>Separation <input type="range" id="separation" min="-1" max="1" step="0.005" value="0"></label>
 		<label>Straighten <input type="range" id="straighten" min="-1" max="1" step="0.005" value="0"></label>
 		<label class="title">Title <input type="text" id="title" placeholder="Description" autocomplete="off"></label>
@@ -64,6 +64,7 @@
 	<div id="actions">
 		<button type="button" id="open">Open…</button>
 		<button type="button" id="swap">Swap left and right</button>
+		<button type="button" id="align" disabled>Align…</button>
 		<button type="button" id="reset">Reset adjustments</button>
 		<button type="button" id="export" class="primary" disabled>Export image</button>
 	</div>
@@ -71,15 +72,37 @@
 	<details id="calibration">
 		<summary>Actual size: <span id="size-status"></span></summary>
 		<p>Hold a credit card against the screen and move the slider until the outline matches it. The preview will then be 7 inches wide, so you can view it through a stereoscope. This is remembered for next time.</p>
-		<input type="range" id="ppi" min="50" max="250" step="0.5" aria-label="Screen pixels per inch">
+		<div id="ppi-row">
+			<input type="range" id="ppi" min="50" max="250" step="0.5" aria-label="Screen pixels per inch">
+			<output id="ppi-value" for="ppi"></output>
+		</div>
 		<div id="credit-card">Credit card</div>
 	</details>
+
+	<dialog id="align-dialog" aria-labelledby="align-title">
+		<h2 id="align-title">Align photos</h2>
+		<p>Drag to move the right photo over the left one, or select the picture and use the arrow keys. Rotate until level lines match, then line up something at the depth you want level with the frame.</p>
+		<canvas id="align-stage" tabindex="0" role="application" aria-label="Right photo over left photo. Arrow keys move the right photo."></canvas>
+		<label>Rotate <input type="range" id="align-turn" min="-8" max="8" step="0.05" value="0"> <output id="align-degrees" for="align-turn"></output></label>
+		<p id="align-message" role="status"></p>
+		<div class="buttons">
+			<button type="button" id="align-auto">
+				<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 14 9.5 6.5M12 1v4M10 3h4M4.5 2v3M3 3.5h3M13 9v3M11.5 10.5h3"/></svg>
+				Auto align
+			</button>
+			<button type="button" id="align-reset">Reset</button>
+			<button type="button" id="align-cancel">Cancel</button>
+			<button type="button" id="align-done" class="primary">Done</button>
+		</div>
+	</dialog>
 
 	<input type="file" id="file" accept=".mpo,.MPO,image/*" multiple hidden>
 </main>
 <script src="card-mask.js"></script>
 <script src="mpo.js"></script>
 <script src="adjust.js"></script>
+<script src="geometry.js"></script>
+<script src="autoalign.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
