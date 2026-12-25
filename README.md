@@ -1,6 +1,8 @@
 # Stereographer
 A tool for generating stereoscopic images (left + right) from MPO files.
 
+**EDIT:** I used this code to "vibe" a web-based version. I like it better. Sources are [here](https://github.com/EngineersNeedArt/StereographerWeb). It is being hosted online [here](https://engineersneedart.com/Stereographer).
+
 <p align="center">
 <img src="https://github.com/EngineersNeedArt/Stereographer/blob/7ef33aaeb3eec0ed4a5b14d05de63f627473bfb1/Images/StereographerScreenshot.jpg">
 </p>
